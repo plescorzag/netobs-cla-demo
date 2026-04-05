@@ -1,0 +1,91 @@
+# FlowMetrics corregidos para NetObserv 1.11 / OCP 4.20
+#
+# Correcciones respecto a la versión anterior:
+#   - "field" -> "valueField"           (nombre correcto del campo en la API)
+#   - filters: añadido "matchType"      (obligatorio, validado por el webhook)
+#   - labels: nombres exactos del flow  (SrcK8S_Namespace, DstK8S_OwnerName, etc.)
+#   - divider en RTT                    (convierte ns -> ms directamente en la métrica)
+#   - Eliminado DstAddr de labels       (cardinalidad demasiado alta)
+
+---
+# 1. RTT histogram por destino — alimenta los paneles de latencia y la alerta RTT
+apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: demo-rtt-per-destination
+  namespace: netobserv
+spec:
+  metricName: demo_rtt_milliseconds
+  type: Histogram
+  valueField: TimeFlowRttNs
+  divider: "1000000"   # nanoseconds -> milliseconds
+  filters:
+    - field: SrcK8S_Namespace
+      matchType: Equal
+      value: demo-app
+  labels:
+    - DstK8S_Namespace
+    - DstK8S_OwnerName
+    - DstK8S_OwnerType
+
+---
+# 2. Bytes counter por par de workloads — alimenta el panel de volumen de tráfico
+apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: demo-bytes-per-workload
+  namespace: netobserv
+spec:
+  metricName: demo_bytes_total
+  type: Counter
+  valueField: Bytes
+  filters:
+    - field: SrcK8S_Namespace
+      matchType: Equal
+      value: demo-app
+  labels:
+    - SrcK8S_Namespace
+    - SrcK8S_OwnerName
+    - DstK8S_Namespace
+    - DstK8S_OwnerName
+
+---
+# 3. Packet drops con causa — alimenta el panel de PacketDrop
+apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: demo-packet-drops
+  namespace: netobserv
+spec:
+  metricName: demo_packet_drops_total
+  type: Counter
+  valueField: PktDropPackets
+  filters:
+    - field: DstK8S_Namespace
+      matchType: Equal
+      value: demo-app
+  labels:
+    - SrcK8S_OwnerName
+    - DstK8S_OwnerName
+    - PktDropLatestDropCause
+
+---
+# 4. Flow count por par de namespaces — alimenta el panel de topología
+apiVersion: flows.netobserv.io/v1alpha1
+kind: FlowMetric
+metadata:
+  name: demo-flows-per-namespace
+  namespace: netobserv
+spec:
+  metricName: demo_flows_total
+  type: Counter
+  # valueField vacío = cuenta número de flows (no un valor numérico del flow)
+  filters:
+    - field: SrcK8S_Namespace
+      matchType: Equal
+      value: demo-app
+  labels:
+    - SrcK8S_Namespace
+    - DstK8S_Namespace
+    - SrcK8S_OwnerName
+    - DstK8S_OwnerName

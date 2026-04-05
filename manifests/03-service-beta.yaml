@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-beta
+  namespace: backend-ns
+  labels:
+    app: service-beta
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: service-beta
+  template:
+    metadata:
+      labels:
+        app: service-beta
+        app.kubernetes.io/part-of: netobs-demo
+    spec:
+      containers:
+        - name: nginx
+          image: registry.access.redhat.com/ubi9/nginx-122:latest
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "100m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-beta
+  namespace: backend-ns
+  labels:
+    app: service-beta
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  selector:
+    app: service-beta
+  ports:
+    - port: 8080
+      targetPort: 8080

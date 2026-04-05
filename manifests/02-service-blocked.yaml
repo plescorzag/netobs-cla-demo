@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-blocked
+  namespace: demo-app
+  labels:
+    app: service-blocked
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: service-blocked
+  template:
+    metadata:
+      labels:
+        app: service-blocked
+        app.kubernetes.io/part-of: netobs-demo
+    spec:
+      containers:
+        - name: nginx
+          image: registry.access.redhat.com/ubi9/nginx-122:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "100m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-blocked
+  namespace: demo-app
+  labels:
+    app: service-blocked
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  selector:
+    app: service-blocked
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+# NetworkPolicy: only service-alpha can reach service-blocked.
+# traffic-generator is explicitly excluded — this generates PacketDrop events
+# visible in NetObserv with cause POLICY_DENY.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: block-traffic-generator
+  namespace: demo-app
+  labels:
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  podSelector:
+    matchLabels:
+      app: service-blocked
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: service-alpha

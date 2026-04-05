@@ -1,0 +1,61 @@
+apiVersion: flows.netobserv.io/v1beta2
+kind: FlowCollector
+metadata:
+  name: cluster
+spec:
+  namespace: netobserv
+  deploymentModel: Direct
+
+  # PoC without Loki — all observability via Prometheus metrics.
+  # To enable Loki later: set enable: true and configure spec.loki.mode.
+  loki:
+    enable: false
+
+  agent:
+    type: eBPF
+    ebpf:
+      # sampling: 1 = capture every packet (fine for demos, costly in production).
+      # Increase to 50-100 for production workloads.
+      sampling: 1
+      privileged: true
+      features:
+        - PacketDrop        # Exposes POLICY_DENY drops from NetworkPolicy
+        - FlowRTT           # TCP round-trip time — catches the high-latency target
+        - PacketTranslation # Resolves ClusterIP to real pod IPs
+
+  processor:
+    logLevel: info
+    logTypes: Flows
+
+  consolePlugin:
+    register: true
+    portNaming:
+      enable: true
+      portNames:
+        "8080": nginx-demo
+    quickFilters:
+      - name: All demo traffic
+        filter:
+          src_namespace: "demo-app,backend-ns"
+          dst_namespace: "demo-app,backend-ns"
+        default: false
+      - name: Traffic Generator (all)
+        filter:
+          src_namespace: "demo-app"
+          src_workload: "traffic-generator"
+        default: true
+      - name: Cross-namespace only
+        filter:
+          src_namespace: "demo-app"
+          dst_namespace: "backend-ns"
+        default: false
+      - name: Packet drops (NetPol)
+        filter:
+          src_namespace: "demo-app"
+          dst_workload: "service-blocked"
+        default: false
+      - name: External egress
+        filter:
+          src_namespace: "demo-app"
+          dst_namespace: ""
+        default: false

@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-alpha
+  namespace: demo-app
+  labels:
+    app: service-alpha
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: service-alpha
+  template:
+    metadata:
+      labels:
+        app: service-alpha
+        app.kubernetes.io/part-of: netobs-demo
+    spec:
+      containers:
+        - name: nginx
+          image: registry.access.redhat.com/ubi9/nginx-122:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: NGINX_LOG_TO_STDERR
+              value: "true"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "100m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-alpha
+  namespace: demo-app
+  labels:
+    app: service-alpha
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  selector:
+    app: service-alpha
+  ports:
+    - port: 8080
+      targetPort: 8080

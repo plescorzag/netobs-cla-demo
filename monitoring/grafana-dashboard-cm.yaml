@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: netobs-demo-dashboard
+  namespace: netobserv
+  labels:
+    app.kubernetes.io/part-of: netobs-demo
+    # This label triggers automatic import by the Grafana Operator sidecar
+    grafana_dashboard: "1"
+data:
+  netobs-demo.json: |
+    DASHBOARD_JSON_PLACEHOLDER

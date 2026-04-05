@@ -1,0 +1,133 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traffic-script
+  namespace: demo-app
+  labels:
+    app.kubernetes.io/part-of: netobs-demo
+data:
+  traffic.py: |
+    #!/usr/bin/env python3
+    """
+    NetObserv Demo — Traffic Generator
+    Generates 6 distinct traffic patterns to showcase NetObserv features:
+      1. External URL with normal latency  -> verifies baseline RTT
+      2. External URL with high latency    -> triggers RTT alert (>2s)
+      3. Nonexistent external URL          -> generates DNS NXDOMAIN
+      4. Internal service, same namespace  -> shows intra-namespace flow
+      5. Internal service, cross-namespace -> shows cross-namespace flow
+      6. Internal service blocked by NetPol -> generates PacketDrop POLICY_DENY
+    """
+    import time
+    import random
+    import socket
+    import urllib.request
+    import urllib.error
+
+    TARGETS = {
+        "external_normal":       "http://httpbin.org/get",
+        "external_high_latency": "http://httpstat.us/200?sleep=3000",
+        "external_nxdomain":     "http://nonexistent.invalid/test",
+        "internal_same_ns":      "http://service-alpha.demo-app.svc.cluster.local:8080/",
+        "internal_cross_ns":     "http://service-beta.backend-ns.svc.cluster.local:8080/",
+        "internal_blocked":      "http://service-blocked.demo-app.svc.cluster.local:8080/",
+    }
+
+    COLORS = {
+        "OK":      "\033[92m",
+        "ERROR":   "\033[91m",
+        "TIMEOUT": "\033[93m",
+        "FAIL":    "\033[91m",
+        "RESET":   "\033[0m",
+    }
+
+    def log(status, label, detail):
+        c = COLORS.get(status, "")
+        r = COLORS["RESET"]
+        print(f"{c}[{status:7s}]{r}  {label:30s}  {detail}", flush=True)
+
+    def fetch(label, url, timeout=10):
+        try:
+            start = time.time()
+            req = urllib.request.Request(
+                url, headers={"User-Agent": f"netobs-demo/{label}"}
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                elapsed = (time.time() - start) * 1000
+                log("OK", label, f"HTTP {resp.status}  RTT {elapsed:.0f}ms")
+        except urllib.error.URLError as e:
+            elapsed = (time.time() - start) * 1000
+            log("ERROR", label, f"{str(e.reason)[:50]}  {elapsed:.0f}ms")
+        except socket.timeout:
+            log("TIMEOUT", label, f"timeout > {timeout}s")
+        except Exception as e:
+            log("FAIL", label, f"{type(e).__name__}: {e}")
+
+    print("=" * 60)
+    print("  NetObserv Demo — Traffic Generator")
+    print("=" * 60)
+    for label, url in TARGETS.items():
+        print(f"  {label:30s}  {url}")
+    print("=" * 60)
+    print()
+
+    cycle = 0
+    while True:
+        cycle += 1
+        print(f"--- Cycle #{cycle}  {time.strftime('%H:%M:%S')} ---")
+
+        for label, url in TARGETS.items():
+            fetch(label, url)
+            time.sleep(random.uniform(0.3, 0.8))
+
+        # Every 5 cycles: burst of high-latency requests to make RTT spike visible
+        if cycle % 5 == 0:
+            print("  >> RTT burst (3 requests to high-latency endpoint)")
+            for _ in range(3):
+                fetch("external_high_latency", TARGETS["external_high_latency"])
+
+        wait = random.uniform(20, 40)
+        print(f"  >> Sleeping {wait:.0f}s until next cycle\n")
+        time.sleep(wait)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-generator
+  namespace: demo-app
+  labels:
+    app: traffic-generator
+    app.kubernetes.io/part-of: netobs-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-generator
+  template:
+    metadata:
+      labels:
+        app: traffic-generator
+        app.kubernetes.io/part-of: netobs-demo
+    spec:
+      containers:
+        - name: generator
+          image: registry.access.redhat.com/ubi9/python-311:latest
+          command: ["python3", "/scripts/traffic.py"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "100m"
+      volumes:
+        - name: script
+          configMap:
+            name: traffic-script
+            defaultMode: 0755

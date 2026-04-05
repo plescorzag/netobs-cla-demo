@@ -1,0 +1,101 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: netobs-demo-alerts
+  namespace: netobserv
+  labels:
+    app.kubernetes.io/part-of: netobs-demo
+    # Required so OpenShift user-workload-monitoring picks up these rules
+    openshift.io/prometheus-rule-evaluation-scope: leaf-prometheus
+spec:
+  groups:
+    - name: netobs-demo.rtt
+      interval: 30s
+      rules:
+        # ── Alert 1: High external latency ──────────────────────────────────
+        # Fires when p95 RTT to any external target exceeds 2s (2000ms).
+        # Will consistently trigger against the httpstat.us?sleep=3000 endpoint.
+        # RTT is already in ms thanks to divider: "1000000" in the FlowMetric.
+        - alert: NetObsDemoHighExternalRTT
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (DstK8S_OwnerName, DstK8S_Namespace, le) (
+                rate(netobserv_demo_rtt_milliseconds_bucket{
+                  DstK8S_Namespace=""
+                }[5m])
+              )
+            ) > 2000
+          for: 1m
+          labels:
+            severity: warning
+            demo: netobs
+          annotations:
+            summary: "High external RTT detected from demo-app"
+            description: >
+              The p95 RTT from namespace demo-app to {{ $labels.DstK8S_OwnerName }}
+              is {{ $value }}ms, exceeding the 2000ms threshold.
+              This is expected for the httpstat.us high-latency target.
+
+        # ── Alert 2: Packet drops by NetworkPolicy ───────────────────────────
+        # Fires when POLICY_DENY drops appear against service-blocked.
+        - alert: NetObsDemoNetPolDrops
+          expr: |
+            increase(
+              netobserv_demo_packet_drops_total{
+                DstK8S_OwnerName="service-blocked",
+                PktDropLatestDropCause="POLICY_DENY"
+              }[5m]
+            ) > 0
+          for: 30s
+          labels:
+            severity: info
+            demo: netobs
+          annotations:
+            summary: "NetworkPolicy is dropping packets to service-blocked"
+            description: >
+              {{ $value }} packets from {{ $labels.SrcK8S_OwnerName }} to service-blocked
+              were dropped with cause POLICY_DENY in the last 5 minutes.
+              This is the expected behaviour of the NetworkPolicy demo scenario.
+
+        # ── Alert 3: Cross-namespace traffic detected ─────────────────────────
+        # Informational — fires when cross-NS flows from demo-app -> backend-ns exist.
+        - alert: NetObsDemoCrossNamespaceFlow
+          expr: |
+            increase(
+              netobserv_demo_flows_total{
+                SrcK8S_Namespace="demo-app",
+                DstK8S_Namespace="backend-ns"
+              }[5m]
+            ) > 0
+          for: 1m
+          labels:
+            severity: info
+            demo: netobs
+          annotations:
+            summary: "Cross-namespace traffic: demo-app -> backend-ns"
+            description: >
+              {{ $value }} flows detected from demo-app to backend-ns
+              (workload: {{ $labels.DstK8S_OwnerName }}).
+              Verify this is expected cross-namespace communication.
+
+        # ── Alert 4: Traffic generator stopped ───────────────────────────────
+        # Fires if the generator produces no flows for 3 minutes (pod crash / issue).
+        - alert: NetObsDemoGeneratorSilent
+          expr: |
+            absent(
+              increase(
+                netobserv_demo_bytes_total{
+                  SrcK8S_OwnerName="traffic-generator"
+                }[3m]
+              )
+            )
+          for: 3m
+          labels:
+            severity: warning
+            demo: netobs
+          annotations:
+            summary: "traffic-generator has stopped producing flows"
+            description: >
+              No bytes have been recorded from the traffic-generator workload
+              in the last 3 minutes. Check pod status in namespace demo-app.
